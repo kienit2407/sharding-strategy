@@ -1,0 +1,12 @@
+services:
+  mongo-single:
+    image: mongo:6.0
+    container_name: mongo-single
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-single-data:/data/db
+volumes:
+  mongo-single-data:
+
+  # docker-compose -f docker-compose-single.yml up -d

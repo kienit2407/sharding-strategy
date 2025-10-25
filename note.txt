@@ -1,0 +1,60 @@
+docker exec -it configsvr1 mongosh --port 27019 -> chạy vào trong port của configsvr1
+rs.initiate({
+  _id: "cfg-rs",
+  configsvr: true,
+  members: [
+    { _id: 0, host: "configsvr1:27019" },
+    { _id: 1, host: "configsvr2:27020" },
+    { _id: 2, host: "configsvr3:27021" }
+  ]
+})
+=> tiến hành Khởi tạo replica set cho config server
+rs.status() => xem tình trạng 
+
+docker exec -it shard1 mongosh --port 27018
+
+rs.initiate({
+  _id: "shard1-rs",
+  members: [
+    { _id: 0, host: "shard1:27018" }
+  ]
+})
+
+docker exec -it shard2 mongosh --port 27022
+
+rs.initiate({
+  _id: "shard2-rs",
+  members: [
+    { _id: 0, host: "shard2:27022" }
+  ]
+})
+
+docker exec -it mongos mongosh --port 27017
+
+sh.addShard("shard1-rs/shard1:27018")
+sh.addShard("shard2-rs/shard2:27022")
+
+sh.status()
+// Bật sharding cho collection cụ thể
+sh.enableSharding("shopbig")
+
+sh.shardCollection("shopbig.orders", { customer_id: 1 })
+
+use shopbig
+db.orders.createIndex({ customer_id: 1 })
+
+// nếu như chưa true thì chạy lệnh này
+use config
+db.databases.updateOne({ _id: "shopbig" }, { $set: { partitioned: true } })
+
+// giảm size lại
+use config
+db.settings.updateOne(
+  { _id: "chunksize" },
+  { $set: { value: 1 } },
+  { upsert: true }
+)
+
+db.orders.getShardDistribution()
+
+db.orders.countDocuments()

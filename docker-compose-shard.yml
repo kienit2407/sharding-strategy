@@ -1,0 +1,74 @@
+services:
+  # --- CONFIG SERVER REPLICA SET ---
+  # Chúng ta cần 3 Config Server để tạo thành một Replica Set.
+  # Mục đích: Đảm bảo tính sẵn sàng cao (High Availability).
+  # Khi một config server chết, 2 cái còn lại vẫn hoạt động.
+  # MongoDB sử dụng cơ chế "số đông" (majority rule) để bầu ra một primary.
+  # Với 3 server, nếu 1 chết, 2 server còn lại vẫn tạo được số đông (2 > 3/2).
+  # Nếu chỉ có 2 server, 1 chết thì còn lại 1, không đủ số đông (1 không > 2/2), cả cụm sẽ đứng yên.
+  # Vậy, 3 server là con số tối thiểu cho một môi trường production.
+  configsvr1:
+    image: mongo:6.0
+    container_name: configsvr1 
+    # --configsvr: Khai báo đây là config server.
+    # --replSet cfg-rs: Tham gia vào replica set tên là 'cfg-rs'.
+    command: mongod --configsvr --replSet cfg-rs --port 27019
+    ports:
+      - 27019:27019
+  configsvr2:
+    image: mongo:6.0
+    container_name: configsvr2
+    command: mongod --configsvr --replSet cfg-rs --port 27020
+    ports:
+      - 27020:27020
+
+  configsvr3:
+    image: mongo:6.0
+    container_name: configsvr3
+    command: mongod --configsvr --replSet cfg-rs --port 27021
+    ports:
+      - 27021:27021
+    #Go ahead and do something // Carry out config sharding 
+     # --- SHARD REPLICA SETS ---
+  # Đây là nơi dữ liệu thực sự được lưu trữ. Em sử dụng 2 shard.
+  # Trong thực tế, mỗi shard cũng là một replica set để đảm bảo dữ liệu không bị mất.
+  # Để demo đơn giản, em chỉ khởi tạo 1 thành viên cho mỗi replica set.
+  shard1:
+    image: mongo:6.0
+    container_name: shard1
+    # --shardsvr: Khai báo đây là một shard.
+    # --replSet shard1-rs: Tham gia vào replica set tên là 'shard1-rs'.
+    command: mongod --shardsvr --replSet shard1-rs --port 27018
+    ports:
+      - 27018:27018
+
+  shard2:
+    image: mongo:6.0
+    container_name: shard2
+    command: mongod --shardsvr --replSet shard2-rs --port 27022
+    ports:
+      - 27022:27022
+      # --- QUERY ROUTER (MONGOS) ---
+  # Đây là bộ não của cụm, là cổng vào mà ứng dụng sẽ kết nối.
+  mongos:
+    image: mongo:6.0
+    container_name: mongos
+    depends_on:
+      - configsvr1
+      - configsvr2
+      - configsvr3
+      - shard1
+      - shard2
+    ports:
+      - 27017:27017
+      # --configdb: Nói cho mongos biết nơi tìm config server replica set.
+            # Định dạng: <replica-set-name>/<host1:port>,<host2:port>,...
+    volumes:
+      # Dòng này có nghĩa là: "Lấy thư mục hiện tại (.) trên máy tính của tôi
+      # và gắn nó vào thư mục có tên /host bên trong container mongos".
+      - .:/host
+    command: >
+      mongos --port 27017
+            --configdb cfg-rs/configsvr1:27019,configsvr2:27020,configsvr3:27021
+            --bind_ip_all
+            
